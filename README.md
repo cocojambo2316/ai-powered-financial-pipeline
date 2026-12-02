@@ -2,7 +2,7 @@
 
 > **Status:** Active Development | Bachelor's Thesis Project @ SGH Warsaw School of Economics (Quantitative Methods in Economics & Information Systems - MIESI)
 
-An end-to-end containerized ELT data pipeline built to automate data quality assurance and streamline incident triage in financial market data streams. The system leverages **dbt** for pipeline validation and an **LLM-driven Root-Cause Analysis (RCA)** engine to parse failure logs, isolate upstream anomalies, and minimize operational **Data Downtime**.
+An end-to-end containerized ELT data pipeline built to automate data quality assurance and streamline incident triage in financial market data streams. The system uses Python-based data validation (with a dbt layer planned) and an **LLM-driven Root-Cause Analysis (RCA)** engine to parse failure logs, isolate upstream anomalies, and minimize operational **Data Downtime**.
 
 ---
 
