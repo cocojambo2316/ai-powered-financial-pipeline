@@ -42,7 +42,7 @@ Orchestration & Containerization: Docker, Docker Compose
 
 Data Ingestion & Scripting: Python 3.11+, Pandas / Polars
 
-Data Transformation & Quality Tests: dbt-core (dbt tests, custom schema tests)
+Data Transformation & Quality Tests: dbt-core (dbt tests, custom schema tests) (planned)
 
 Analytical Storage / RDBMS: PostgreSQL / DuckDB
 
