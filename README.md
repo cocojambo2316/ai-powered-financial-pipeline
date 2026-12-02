@@ -2,95 +2,91 @@
 
 > **Status:** Active Development | Bachelor's Thesis Project @ SGH Warsaw School of Economics (Quantitative Methods in Economics & Information Systems - MIESI)
 
-An end-to-end containerized ELT data pipeline built to automate data quality assurance and streamline incident triage in financial market data streams. The system uses Python-based data validation (with a dbt layer planned) and an **LLM-driven Root-Cause Analysis (RCA)** engine to parse failure logs, isolate upstream anomalies, and minimize operational **Data Downtime**.
+An ELT pipeline for financial market data with an **LLM-driven Root-Cause Analysis (RCA)** step: when a run fails, the traceback is sent to the Gemini API, which returns the likely root cause, an error category and suggested fix steps. The long-term goal is to reduce **Data Downtime** in financial data pipelines; a dbt layer with data quality tests is planned.
 
 ---
 
-## 🏗 High-Level Architecture
+## 🏗 Architecture
 
 ```text
-[ Financial Market APIs / Raw Feeds ]
+[ Twelve Data API (OHLCV stock candles) ]
                   │
-                  ▼  (Python Ingestion / Idempotent Batch Loader)
-        [ Staging Area: DuckDB / PostgreSQL ]
+                  ▼  Async extraction (httpx, retries with exponential backoff)
+        [ PostgreSQL: raw.stock_prices ]
                   │
-                  ▼  (dbt Transformations & Data Quality Assertions)
-   ┌──────────────────────────────┐
-   │ Success: Analytics Marts     │
-   │ Failure: Error Logs Captured │
-   └──────────────┬───────────────┘
-                  │
-                  ▼  (Incident Pipeline)
-    [ Automated LLM-Driven RCA Agent ]
-                  │
-                  ▼
-[ Structured Triage Report (JSON / Alerts) ]
+                  ▼  dbt staging models & data quality tests (planned)
+        [ Analytics marts (planned) ]
 
+  On failure:
+  [ Traceback ] ──► [ Gemini API: RCA agent ] ──► [ RCA report: root cause · error category · fix ]
+```
 
-🎯 Key Objectives & Business Problem
-In production financial data environments, silent data degradation (schema shifts, null anomalies, duplicate transactions) leads to corrupted reporting and high remediation overhead.
+## ✅ What is implemented
 
-Mitigating Data Downtime: Quantifying and minimizing the duration during which downstream analytical models or reports consume stale or corrupted data.
+- **Extraction:** an asynchronous base API client (`httpx.AsyncClient` with HTTP connection pooling and timeouts) with **retries and exponential backoff** (`tenacity`: up to 5 attempts, 2–10 s waits). `StockClient` downloads daily OHLCV candles from the Twelve Data API, handles API-level errors and empty responses, and adds the ticker to each record.
+- **Loading:** `PostgresLoader` creates a `raw` schema if needed and appends the records to `raw.stock_prices` with pandas + SQLAlchemy.
+- **AI root-cause analysis:** if the run fails, `main.py` passes the traceback to `analyze_pipeline_failure()`, which asks Gemini for a short RCA in a fixed format: **Root Cause**, **Error Category** (Network / Rate Limit / Database / Schema Drift / Authentication) and **Actionable Fix**. The report is a hypothesis for an engineer to confirm, not an automatic fix.
+- **Local infrastructure:** `docker-compose.yml` runs PostgreSQL 15 and pgAdmin.
 
-Deterministic DQ Testing: Enforcing strict schema contracts and integrity assertions (uniqueness, referential integrity, freshness, threshold validation) via dbt.
+## 🛠 Tech Stack
 
-Automated Failure Remediation: In the event of pipeline interruption, raw logs and execution metadata are synthesized by an LLM-based agent to generate immediate, deterministic root-cause hypotheses, drastically lowering MTTR (Mean Time to Resolution).
-
-
-🛠 Tech Stack
-Orchestration & Containerization: Docker, Docker Compose
-
-Data Ingestion & Scripting: Python 3.11+, Pandas / Polars
-
-Data Transformation & Quality Tests: dbt-core (dbt tests, custom schema tests) (planned)
-
-Analytical Storage / RDBMS: PostgreSQL / DuckDB
-
-AI / Observability: LLM Agent (Structured JSON-schema logging, prompt-bound RCA, zero hallucinations guardrails)
-
+- **Language:** Python 3.11+ (asyncio)
+- **Extraction:** httpx, tenacity
+- **Loading & storage:** pandas, SQLAlchemy, PostgreSQL 15
+- **AI / Observability:** Gemini API (`google-genai`)
+- **Infrastructure:** Docker Compose (PostgreSQL, pgAdmin)
+- **Planned:** dbt-core (staging models, data quality tests), scheduled orchestration
 
 ## 📂 Project Structure
 
 ```bash
 ├── config/
-│   └── settings.py              # Environment and pipeline configurations
+│   └── settings.py               # Pipeline configuration (planned)
 ├── dags/
-│   └── financial_pipeline_dag.py # Pipeline orchestration and schedule definitions
+│   └── financial_pipeline_dag.py # Orchestration of scheduled runs (planned)
 ├── dbt_project/
-│   ├── models/
-│   │   └── staging/             # Staging transformation models and views
-│   ├── tests/                   # Custom data quality tests and schema assertions
-│   └── dbt_project.yml          # dbt project and profile configurations
+│   └── dbt_project.yml           # dbt models & data quality tests (planned)
 ├── src/
-│   ├── extractions/             # Market data extraction clients
-│   │   ├── base_client.py
-│   │   └── stock_client.py
-│   ├── loaders/                 # Data loading and ingestion targets
-│   │   └── postgres_loader.py
-│   └── observability/           # Incident management & automated failure analysis
-│       ├── ai_debugger.py       # LLM integration for log parsing and root-cause analysis
-│       └── log_parser.py        # Pipeline log extraction and structuring
-├── docker-compose.yml           # Container orchestration (Postgres, Pipeline, dbt)
-├── Dockerfile                   # Pipeline application image specification
-├── requirements.txt             # Python runtime dependencies
+│   ├── extractors/
+│   │   ├── base_client.py        # Async API client with retries and connection pooling
+│   │   └── stock_client.py       # Twelve Data stock candles extractor
+│   ├── loaders/
+│   │   └── postgres_loader.py    # Load into PostgreSQL raw schema
+│   └── observability/
+│       ├── ai_debugger.py        # Gemini-based root-cause analysis
+│       └── log_parser.py         # Structured log extraction (planned)
+├── main.py                       # Pipeline entry point (extract → load, RCA on failure)
+├── docker-compose.yml            # PostgreSQL + pgAdmin
+├── Dockerfile                    # Pipeline image (planned)
+├── requirements.txt
 └── README.md
+```
 
-🚀 Development Roadmap
-[x] Problem formulation, data architecture design, and academic thesis validation.
+## ▶️ Run locally
 
-[] Extraction layer design for market data ingestion.
+```bash
+docker compose up -d                 # start PostgreSQL and pgAdmin
+pip install -r requirements.txt
+echo "GEMINI_API_KEY=your_key" > .env # optional, enables AI root-cause analysis
+python main.py
+```
 
-[ ] Staging and analytical mart modeling using dbt.
+## 🚀 Roadmap
 
-[ ] Pipeline assertion suite (dbt-expectations, custom integrity checks).
+- [x] Thesis concept and architecture design.
+- [x] Async extraction layer with retries (Twelve Data API).
+- [x] Loading into PostgreSQL (raw schema).
+- [x] LLM-assisted failure triage: traceback → Gemini RCA report.
+- [ ] Idempotent loads (deduplication / upserts on symbol + datetime).
+- [ ] Structured log capture (`log_parser.py`) and richer context for the RCA agent.
+- [ ] dbt staging models and data quality tests.
+- [ ] Containerized pipeline (`Dockerfile`) and scheduled orchestration.
+- [ ] Evaluation: Data Downtime cost analysis and MTTR benchmark.
 
-[ ] Incident management engine: log capture & LLM-assisted failure triage.
+## 📄 Academic Context
 
-[ ] Quantitative business evaluation: Data Downtime cost analysis and MTTR benchmark.
-
-📄 Academic Context
 This codebase serves as the empirical implementation for the thesis:
 
-“Automatyzacja zapewnienia jakości danych i analizy błędów w finansowych potokach danych z wykorzystaniem LLM”
+*„Automatyzacja zapewnienia jakości danych i analizy błędów w finansowych potokach danych z wykorzystaniem LLM”*
 
 SGH Warsaw School of Economics.
